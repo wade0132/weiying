@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,11 +29,8 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SecondaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -49,13 +45,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,9 +69,7 @@ import kotlinx.coroutines.flow.first
 
 internal val HomeGridTabRowHeight = 52.dp
 
-private val HomeTabIndicatorInset = 16.dp
-
-private val HomeTabIndicatorHeight = 3.dp
+private val HomeSortChipSpacing = 8.dp
 
 private val HomeFilterChipSpacing = 8.dp
 
@@ -88,6 +80,8 @@ private val HomeFilterChipPadding = 14.dp
 private val HomeFilterChipEqualWidthMaxWidth = 600.dp
 
 private val HomeGridItemSpacing = 16.dp
+
+private val HomeGridColumnSpacing = 12.dp
 
 private val HomeGridContentTopPadding = 16.dp
 
@@ -126,63 +120,38 @@ fun HomeGridLayout(
     val sort = partition?.sort ?: sorts.firstOrNull { it.id == selectedSortId }
     val navStart = contentPadding.calculateStartPadding(LocalLayoutDirection.current)
 
-    // 平板横屏（大屏 + 当前宽 > 高）下，固定的「最近观看」板块会压缩网格可视区，
-    // 因此收窄卡片；navStart 由调用方传入，保证侧边导航栏存在时板块不错位。
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    val tabletLandscape = configuration.smallestScreenWidthDp >= 600 &&
-        configuration.screenWidthDp > configuration.screenHeightDp
-    val recentCardWidth = if (tabletLandscape) 92.dp else 110.dp
-    var recentSectionHeight by remember { mutableStateOf(0.dp) }
-
+    // 「普通」样式与「海报」样式保持同一套上下滑动逻辑：整页由单一
+    // LazyVerticalGrid 承载，「最近观看」与分类标签栏都是网格里的整行 item，
+    // 因此在「最近观看」区域上下滑动会带动整页滚动，而不是旧结构里
+    // 头部固定、只有下方网格自己滚动。
+    // 水平边距统一由 LazyVerticalGrid 外层 padding 提供，网格卡片与两个整行
+    // header 共享同一左边界，横屏/竖屏、有无侧栏都严格对齐；卡片列宽沿用
+    // 1.6.1 的动态列宽公式，不受影响。
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        Crossfade(
+            targetState = selectedSortId,
+            animationSpec = tween(220),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = topPadding),
-        ) {
-            // 「订阅源」胶囊（顶栏）正下方：插入与沉浸布局完全一致的「最近观看」板块，
-            // 分类 tab 与网格整体退位下沉。测量其高度供下拉刷新指示器跟随定位。
-            Box(
-                modifier = Modifier.onGloballyPositioned { coordinates ->
-                    val h = with(density) { coordinates.size.height.toDp() }
-                    if (h != recentSectionHeight) recentSectionHeight = h
-                },
-            ) {
-                RecentWatchSection(
-                    vm = vm,
-                    onCardLongClick = onCardLongClick,
-                    modifier = Modifier.padding(start = navStart),
-                    cardWidth = recentCardWidth,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            HomeSortTabRow(
-                sorts = sorts,
-                selectedId = selectedSortId,
-                onSelect = { vm.ensureLoaded(it) },
-                showFilter = sort?.filters?.isNotEmpty() == true,
-                onFilter = { filterOpen = true },
-                startInset = navStart,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            Crossfade(
-                targetState = selectedSortId,
-                animationSpec = tween(220),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                label = "homeGridTab",
-            ) { tabId ->
+            label = "homeGridTab",
+        ) { tabId ->
             val tabPartition = partitions.firstOrNull { it.sort.id == tabId }
             val tabSort = tabPartition?.sort ?: sorts.firstOrNull { it.id == tabId }
             val tabGridState = gridStates.getOrPut(tabId) { LazyGridState() }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val gridColumns = WindowSize.gridColumns(
-                availableWidthDp = (maxWidth - 32.dp - navStart).value.toInt(),
-                minColumns = 3,
-            )
-            LazyVerticalGrid(
+                // 网格可用宽度 = 全宽 - 左右 contentPadding(16dp × 2) - 侧栏偏移 navStart，
+                // 列宽 = (可用宽度 - (列数 - 1) × 列间距) / 列数。
+                // 「最近观看」横滑卡片直接取该列宽，海报(2:3)、剧名、进度条等
+                // 内部元素尺寸与网格卡片逐项一致。
+                val gridAvailableWidth = maxWidth - 32.dp - navStart
+                val gridColumns = WindowSize.gridColumns(
+                    availableWidthDp = gridAvailableWidth.value.toInt(),
+                    minColumns = 3,
+                )
+                val recentCardWidth =
+                    (gridAvailableWidth - HomeGridColumnSpacing * (gridColumns - 1)) / gridColumns
+                LazyVerticalGrid(
                 columns = GridCells.Fixed(gridColumns),
                 state = tabGridState,
                 modifier = Modifier
@@ -191,16 +160,43 @@ fun HomeGridLayout(
                         isRefreshing = false,
                         state = pullState,
                         onRefresh = { vm.reload() },
-                    ),
+                    )
+                    // 统一水平边界：网格卡片与两个整行 header 共享同一左右边距。
+                    // 不再用 offset/requiredWidth 抵消 contentPadding —— 那依赖
+                    // LazyVerticalGrid 对 full-span item 的隐式落点，横竖屏都会偏左。
+                    .padding(start = 16.dp + navStart, end = 16.dp),
                 contentPadding = PaddingValues(
-                    start = 16.dp + navStart,
-                    end = 16.dp,
-                    top = HomeGridContentTopPadding,
+                    top = 0.dp,
                     bottom = 88.dp + contentPadding.calculateBottomPadding(),
                 ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(HomeGridColumnSpacing),
                 verticalArrangement = Arrangement.spacedBy(HomeGridItemSpacing),
             ) {
+                // ① 「最近观看」：整行首项，随整页上下滑动（与海报样式一致）。
+                // contentInset = 0：外层 padding 已给出与网格第一列相同的左边界，
+                // 标题与横滑首张卡片因此与下方网格卡片严格左对齐。
+                item(key = "recent_watch", span = { GridItemSpan(maxLineSpan) }) {
+                    RecentWatchSection(
+                        vm = vm,
+                        onCardLongClick = onCardLongClick,
+                        cardWidth = recentCardWidth,
+                        contentInset = 0.dp,
+                    )
+                }
+                // ② 分类标签栏：整行 item，与「海报样式」一样随整页上下滑动。
+                // 样式改为与「海报样式」全部分类一致的独立白色圆角胶囊，
+                // 去掉连体 Tab 背景、下划线指示器与上下分隔线；保留点击切换
+                // 当前分类与选中态，普通样式网格的分类切换语义不变。
+                item(key = "home_sort_tabs", span = { GridItemSpan(maxLineSpan) }) {
+                    HomeSortTabRow(
+                        sorts = sorts,
+                        selectedId = selectedSortId,
+                        onSelect = { vm.ensureLoaded(it) },
+                        showFilter = sort?.filters?.isNotEmpty() == true,
+                        onFilter = { filterOpen = true },
+                        startInset = 0.dp,
+                    )
+                }
                 if (tabSort != null && tabSort.filters.isNotEmpty()) {
                     item(key = "chips_${tabSort.id}", span = { GridItemSpan(maxLineSpan) }) {
                         Box(
@@ -295,12 +291,11 @@ fun HomeGridLayout(
                 }
             }
             }
-            }
         }
         HomePullRefreshIndicator(
             state = pullState,
             isRefreshing = false,
-            topPadding = topPadding + recentSectionHeight + HomeGridTabRowHeight,
+            topPadding = topPadding,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }
@@ -362,7 +357,6 @@ private fun HomeSortTabRow(
         Spacer(modifier = Modifier.fillMaxWidth().height(HomeGridTabRowHeight))
         return
     }
-    val selectedIndex = sorts.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -370,41 +364,18 @@ private fun HomeSortTabRow(
             .padding(start = startInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SecondaryScrollableTabRow(
-            selectedTabIndex = selectedIndex,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 16.dp,
-            divider = {},
-            indicator = {
-                Box(
-                    modifier = Modifier
-                        .tabIndicatorOffset(selectedIndex)
-                        .fillMaxWidth()
-                        .padding(horizontal = HomeTabIndicatorInset)
-                        .height(HomeTabIndicatorHeight)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            },
+        // 与「海报样式」的 HomeCapsule 保持同一套胶囊：独立白色圆角背景、
+        // bodyMedium 字重、14dp 水平内边距、8dp 间距，横向可滑动。
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(HomeSortChipSpacing),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            sorts.forEach { item ->
-                Tab(
+            items(sorts) { item ->
+                HomeSortChip(
+                    text = item.name ?: "",
                     selected = item.id == selectedId,
                     onClick = { onSelect(item.id.orEmpty()) },
-                    text = {
-                        Text(
-                            text = item.name ?: "",
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    selectedContentColor = MaterialTheme.colorScheme.primary,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -426,6 +397,31 @@ private fun HomeSortTabRow(
         }
         Spacer(Modifier.width(12.dp))
     }
+}
+
+@Composable
+private fun HomeSortChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceBright)
+            .clickable(onClick = onClick)
+            .padding(horizontal = HomeFilterChipPadding, vertical = 8.dp),
+    )
 }
 
 @Composable

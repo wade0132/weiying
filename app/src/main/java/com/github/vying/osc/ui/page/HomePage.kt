@@ -672,7 +672,9 @@ private fun handleRecentCardClick(vm: HomeViewModel, video: Movie.Video, context
  * UI、数据与交互完全一致——复用 [PartitionSection] 渲染卡片、进度与空态，
  * 点击直接全屏续播对应剧集，右上角「全部」切到「记录 → 历史」。
  *
- * @param cardWidth 平板横屏下由调用方传入更窄的卡片，避免固定板块过度挤占网格可视区。
+ * @param cardWidth 卡片宽度；沉浸布局用默认 110.dp，普通(网格)布局由调用方按网格列宽传入，保证与网格卡片尺寸一致。
+ * @param contentInset 板块内部水平内边距。沉浸布局用默认 16.dp；普通(网格)布局由外层
+ * 统一 padding 提供左右边界，传 0.dp，使标题与横滑首张卡片和下方网格第一列严格左对齐。
  */
 @Composable
 internal fun RecentWatchSection(
@@ -680,6 +682,7 @@ internal fun RecentWatchSection(
     onCardLongClick: (Movie.Video) -> Unit,
     modifier: Modifier = Modifier,
     cardWidth: Dp = 110.dp,
+    contentInset: Dp = 16.dp,
 ) {
     val context = LocalContext.current
     val recentHistory by vm.recentHistory.collectAsStateWithLifecycle()
@@ -702,6 +705,7 @@ internal fun RecentWatchSection(
                 recentProgress[PlaybackProgress.key(video.sourceKey, video.id)]
             },
             cardWidth = cardWidth,
+            contentInset = contentInset,
             modifier = modifier,
         )
     }
@@ -720,13 +724,14 @@ private fun PartitionSection(
     emptyText: String? = null,
     progress: ((Movie.Video) -> HomeViewModel.RecentProgress?)? = null,
     cardWidth: Dp = 110.dp,
+    contentInset: Dp = 16.dp,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(vertical = 8.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, bottom = 8.dp),
+                .padding(start = contentInset, end = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -750,7 +755,7 @@ private fun PartitionSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = contentInset),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     repeat(3) {
@@ -769,14 +774,14 @@ private fun PartitionSection(
                 text = emptyText ?: stringResource(R.string.common_empty_content),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = contentInset),
             )
 
             HomeViewModel.PartitionState.Error -> {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = contentInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -792,7 +797,7 @@ private fun PartitionSection(
             }
 
             HomeViewModel.PartitionState.Ready -> LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = contentInset),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 itemsIndexed(videos) { index, video ->
